@@ -8035,6 +8035,24 @@ function renderMuseVideoQuotaCard(acc: AccountRecord): string {
   `;
 }
 
+function renderMuseInvitePillHtml(acc: AccountRecord): string {
+  if (acc.providerId !== "muse" || acc.authState !== "authenticated") return "";
+  const rem = acc.quotaDetail?.inviteRemaining;
+  if (typeof rem !== "number" || !Number.isFinite(rem)) return "";
+  const max = acc.quotaDetail?.inviteMax;
+  const hasMax = typeof max === "number" && max > 0;
+  const used = hasMax ? Math.max(0, max - rem) : null;
+  const tooltip = hasMax
+    ? rem > 0
+      ? t("Muse 还可邀请 {0} 次（共 {1} 次，已用 {2} 次）", rem, max, used ?? 0)
+      : t("Muse 邀请次数已用完（0/{0}）", max)
+    : rem > 0
+      ? t("Muse 还可邀请 {0} 次", rem)
+      : t("Muse 邀请次数已用完");
+  const cls = rem > 0 ? "" : " is-zero";
+  return `<span class="wx-invite-count-pill${cls}" title="${escapeHtml(tooltip)}">${escapeHtml(t("邀 {0}", rem))}</span>`;
+}
+
 function renderVideoCooldownPillHtml(acc: AccountRecord): string {
   const info = computeMuseVideoQuotaInfo(acc);
   if (!info || !info.cooling || info.cooldownUntilMs === null) return "";
@@ -8498,6 +8516,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
+              ${renderMuseInvitePillHtml(acc)}
               <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
               ${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
@@ -8723,6 +8742,7 @@ function renderDesktopContactsTab(
             <div class="wx-contact-meta">
               <div class="wx-contact-name-row">
                 <span class="wx-contact-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
+                ${renderMuseInvitePillHtml(acc)}<!-- ADFREE_PATCH_CONTACT_INVITE -->
               </div>
               <div class="wx-contact-sub ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(subParts.join(" · ") || t("点击打开会话"))}</div>
               ${renderSidebarQuotaStrip(acc, sidebarQuota)}
@@ -10920,12 +10940,14 @@ function renderQuotaDetailPanel(
     .filter(Boolean)
     .join(" · ");
 
+  const hasInviteMeta = typeof detail.inviteRemaining === "number";
   const metaHtml =
-    shortReset || shortExtra
+    shortReset || shortExtra || hasInviteMeta
       ? `
         <div class="quota-compact-meta">
           <span class="quota-sub-text" title="${escapeHtml(rawReset)}">${escapeHtml(shortReset)}</span>
           ${shortExtra ? `<span class="quota-extra-pill ${status}" title="${escapeHtml(fullExtraTitle)}">${escapeHtml(shortExtra)}</span>` : ""}
+          ${typeof detail.inviteRemaining === "number" ? `<span class="quota-invite-pill ${detail.inviteRemaining > 0 ? "" : "is-zero"}" data-adfree="ADFREE_PATCH_QUOTA_INVITE" title="${escapeHtml(typeof detail.inviteMax === "number" && detail.inviteMax > 0 ? t("还可邀请 {0}/{1} 次", detail.inviteRemaining, detail.inviteMax) : t("还可邀请 {0} 次", detail.inviteRemaining))}">${escapeHtml(typeof detail.inviteMax === "number" && detail.inviteMax > 0 ? t("可邀请 {0}/{1}", detail.inviteRemaining, detail.inviteMax) : t("可邀请 {0}", detail.inviteRemaining))}</span>` : ""}
         </div>
       `
       : "";
@@ -18088,6 +18110,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
+              ${renderMuseInvitePillHtml(acc)}
               <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>

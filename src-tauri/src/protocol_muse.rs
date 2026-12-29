@@ -526,6 +526,7 @@ fn map_muse_subscription_value(node: &Value) -> Option<(Option<String>, Option<u
     extra_value,
     extra_subtext,
     extra_used_percent,
+    ..Default::default()
   };
   Some((Some(plan_value), rem_pct, detail))
 }
@@ -664,6 +665,67 @@ async fn post_muse_sub_action(
   parse_muse_subscription_response(&body)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MuseInviteInfo {
+  remaining: Option<u32>,
+  max_uses: Option<u32>,
+  state: Option<String>,
+}
+
+fn parse_muse_invite_response(body: &str) -> Option<MuseInviteInfo> {
+  let val: Value = serde_json::from_str(body).ok()?;
+  let obj = val.as_object()?;
+  let state = obj
+    .get("invite_state")
+    .and_then(|v| v.as_str())
+    .map(|s| s.trim().to_ascii_uppercase())
+    .filter(|s| !s.is_empty());
+  let max_uses = obj
+    .get("max_uses")
+    .and_then(|v| v.as_u64())
+    .and_then(|n| u32::try_from(n).ok());
+  let use_count = obj
+    .get("use_count")
+    .and_then(|v| v.as_u64())
+    .and_then(|n| u32::try_from(n).ok());
+  let explicit_remaining = obj
+    .get("uses_remaining")
+    .and_then(|v| v.as_u64())
+    .and_then(|n| u32::try_from(n).ok());
+  let remaining = explicit_remaining
+    .or_else(|| match (max_uses, use_count) {
+      (Some(m), Some(u)) if m > 0 => Some(m.saturating_sub(u)),
+      _ => None,
+    })
+    .or_else(|| (state.as_deref() == Some("EXHAUSTED")).then_some(0));
+  if remaining.is_none() && max_uses.is_none() && state.is_none() {
+    return None;
+  }
+  Some(MuseInviteInfo {
+    remaining,
+    max_uses,
+    state,
+  })
+}
+
+async fn fetch_muse_invite_info(
+  client: &reqwest::Client,
+  cookie_header: &str,
+) -> Option<MuseInviteInfo> {
+  let resp = client
+    .get(format!("{MUSE_ORIGIN}/api/hatch/invite"))
+    .headers(muse_headers(cookie_header))
+    .timeout(Duration::from_secs(8))
+    .send()
+    .await
+    .ok()?;
+  if !resp.status().is_success() {
+    return None;
+  }
+  let body = resp.text().await.ok()?;
+  parse_muse_invite_response(&body)
+}
+
 pub async fn fetch_account_status(
   proxy_url: Option<&url::Url>,
   cookie_header: &str,
@@ -687,7 +749,7 @@ pub async fn fetch_account_status(
     .and_then(|g| g.clone())
     .unwrap_or_else(|| DEFAULT_MUSE_SUB_ACTION_ID.to_string());
 
-  let mut parsed = post_muse_sub_action(&client, cookie_header, &action_id).await;
+  let (mut parsed, invite_info) = tokio::join!(post_muse_sub_action(&client, cookie_header, &action_id), fetch_muse_invite_info(&client, cookie_header)); // ADFREE_PATCH_MUSE_INVITE_JOIN
   if parsed.is_none() {
     if let Some(fresh_id) = discover_muse_sub_action_id(&client, cookie_header).await {
       if fresh_id != action_id {
@@ -699,10 +761,24 @@ pub async fn fetch_account_status(
     }
   }
 
-  let (quota_text, quota_percent, quota_detail) = match parsed {
+  let (quota_text, quota_percent, mut quota_detail) = match parsed {
     Some((qt, qp, qd)) => (qt, qp, Some(qd)),
     None => (None, None, None),
   };
+  if let Some(inv) = invite_info {
+    if let Some(ref mut qd) = quota_detail {
+      qd.invite_remaining = inv.remaining;
+      qd.invite_max = inv.max_uses;
+      qd.invite_state = inv.state;
+    } else if inv.remaining.is_some() || inv.state.is_some() {
+      quota_detail = Some(QuotaDetail {
+        invite_remaining: inv.remaining,
+        invite_max: inv.max_uses,
+        invite_state: inv.state,
+        ..Default::default()
+      });
+    }
+  }
   ProtocolOutcome::Ok(MuseAccountStatus {
     quota_text,
     quota_percent,
@@ -13089,5 +13165,37 @@ mod tests {
     assert!(!muse_text_promises_async_media(
       "不要生成视频了，我只是先问问方案。"
     ));
+  }
+
+  #[test]
+  fn parse_muse_invite_response_handles_eligible_exhausted_and_ineligible() {
+    let eligible = parse_muse_invite_response(
+      r#"{"invite_state":"ELIGIBLE","max_uses":3,"use_count":1,"uses_remaining":2}"#,
+    )
+    .expect("eligible");
+    assert_eq!(eligible.remaining, Some(2));
+    assert_eq!(eligible.max_uses, Some(3));
+    assert_eq!(eligible.state.as_deref(), Some("ELIGIBLE"));
+
+    let exhausted = parse_muse_invite_response(
+      r#"{"invite_state":"EXHAUSTED","max_uses":3,"use_count":3,"uses_remaining":0}"#,
+    )
+    .expect("exhausted");
+    assert_eq!(exhausted.remaining, Some(0));
+    assert_eq!(exhausted.max_uses, Some(3));
+    assert_eq!(exhausted.state.as_deref(), Some("EXHAUSTED"));
+
+    let computed = parse_muse_invite_response(
+      r#"{"invite_state":"ELIGIBLE","max_uses":5,"use_count":2,"uses_remaining":null}"#,
+    )
+    .expect("computed");
+    assert_eq!(computed.remaining, Some(3));
+
+    let ineligible = parse_muse_invite_response(
+      r#"{"invite_state":"NOT_ELIGIBLE","max_uses":null,"use_count":null,"uses_remaining":null}"#,
+    )
+    .expect("ineligible");
+    assert_eq!(ineligible.remaining, None);
+    assert_eq!(ineligible.state.as_deref(), Some("NOT_ELIGIBLE"));
   }
 }

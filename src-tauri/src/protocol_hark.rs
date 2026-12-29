@@ -251,6 +251,7 @@ fn parse_hark_billing_summary(node: &Value) -> Option<(Option<String>, Option<u8
           extra_subtext: monthly_pct
             .and_then(|_| format_hark_reset_iso(m.get("poolResetsAt").and_then(|v| v.as_str()))),
           extra_used_percent: monthly_pct,
+          ..Default::default()
         };
         return Some((Some(plan_value), Some(rem), detail));
       }
@@ -271,6 +272,7 @@ fn parse_hark_billing_summary(node: &Value) -> Option<(Option<String>, Option<u8
           extra_value: None,
           extra_subtext: None,
           extra_used_percent: None,
+          ..Default::default()
         };
         return Some((Some(plan_value), Some(rem), detail));
       }
@@ -344,6 +346,7 @@ fn parse_hark_billing_summary(node: &Value) -> Option<(Option<String>, Option<u8
       extra_value: None,
       extra_subtext: None,
       extra_used_percent: None,
+      ..Default::default()
     };
     return Some((Some(detail.plan_value.clone()), rem_pct, detail));
   }

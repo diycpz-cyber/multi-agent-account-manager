@@ -133,11 +133,12 @@ jobs:
             exit 1
           fi
 
-      - name: Verify Rust ad-free and updater unit tests
+      - name: Verify Rust ad-free, updater, and Muse invite unit tests
         working-directory: upstream-src/src-tauri
         run: |
           cargo test welfare::tests
           cargo test updater::tests
+          cargo test protocol_muse::tests::parse_muse_invite_response
 
       - name: Fetch sing-box universal sidecar binary
         working-directory: upstream-src

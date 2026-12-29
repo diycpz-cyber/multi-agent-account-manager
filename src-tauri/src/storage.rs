@@ -939,6 +939,12 @@ pub struct QuotaDetail {
   pub extra_subtext: Option<String>,
   #[serde(default)]
   pub extra_used_percent: Option<u8>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub invite_remaining: Option<u32>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub invite_max: Option<u32>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub invite_state: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

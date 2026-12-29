@@ -455,6 +455,9 @@ export interface QuotaDetail {
   extraValue: string | null;
   extraSubtext: string | null;
   extraUsedPercent: number | null;
+  inviteRemaining?: number | null;
+  inviteMax?: number | null;
+  inviteState?: string | null;
 }
 
 export interface SubscriptionNode {
