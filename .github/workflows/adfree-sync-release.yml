@@ -1,0 +1,285 @@
+name: Ad-Free Upstream Sync & macOS Release
+
+on:
+  schedule:
+    # Check upstream every 6 hours for new releases
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Upstream tag to build (leave empty for latest upstream release)'
+        required: false
+        default: ''
+      force_rebuild:
+        description: 'Force rebuild even if this release already exists'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adfree-sync-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: ldjx7/multi-agent-account-manager
+
+jobs:
+  check-upstream:
+    name: Check upstream release
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      upstream_tag: ${{ steps.check.outputs.upstream_tag }}
+      version: ${{ steps.check.outputs.version }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+    steps:
+      - name: Query latest upstream release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            upstream_tag="$INPUT_TAG"
+          else
+            upstream_tag=$(gh api "repos/${UPSTREAM_REPO}/releases/latest" --jq '.tag_name')
+          fi
+
+          if [ -z "$upstream_tag" ] || [ "$upstream_tag" = "null" ]; then
+            echo "Failed to resolve upstream tag" >&2
+            exit 1
+          fi
+
+          clean_ver="${upstream_tag#v}"
+          clean_ver="${clean_ver#V}"
+          clean_ver="${clean_ver%-community}"
+          release_tag="v${clean_ver}-community"
+
+          echo "upstream_tag=${upstream_tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${clean_ver}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE_REBUILD" = "true" ]; then
+            echo "Force rebuild requested for ${release_tag}"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "$release_tag" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${release_tag} already exists in ${GITHUB_REPOSITORY}; skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New upstream release detected: ${upstream_tag} -> will build ${release_tag}"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-macos:
+    name: Build Ad-Free macOS Universal
+    needs: check-upstream
+    if: needs.check-upstream.outputs.should_build == 'true'
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      UPSTREAM_TAG: ${{ needs.check-upstream.outputs.upstream_tag }}
+      APP_VERSION: ${{ needs.check-upstream.outputs.version }}
+      RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
+    steps:
+      - name: Checkout fork scripts
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout upstream at release tag
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ env.UPSTREAM_TAG }}
+          path: upstream-src
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upstream-src/package-lock.json
+
+      - name: Setup Rust universal targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream-src/src-tauri -> target
+
+      - name: Apply ad-free and fork-updater patch
+        run: |
+          node scripts/apply-adfree-patch.mjs \
+            --root upstream-src \
+            --update-repo "${GITHUB_REPOSITORY}"
+
+      - name: Install frontend dependencies and verify build
+        working-directory: upstream-src
+        run: |
+          npm ci
+          npm run build
+          if grep -q "hotdist" dist/index.html; then
+            echo "ERROR: dist/index.html still contains hotdist loader!" >&2
+            exit 1
+          fi
+
+      - name: Verify Rust ad-free and updater unit tests
+        working-directory: upstream-src/src-tauri
+        run: |
+          cargo test welfare::tests
+          cargo test updater::tests
+
+      - name: Fetch sing-box universal sidecar binary
+        working-directory: upstream-src
+        run: |
+          node scripts/fetch-sing-box.mjs --targets aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Build macOS universal app bundle
+        working-directory: upstream-src
+        env:
+          DIEHAO_EDITION: community
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          npm run tauri -- build \
+            --target universal-apple-darwin \
+            --bundles app \
+            --config src-tauri/tauri.desktop.conf.json \
+            --ci
+
+      - name: Sign app, package DMG and auto-update archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          macos_dir="upstream-src/src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          pub_dir="$RUNNER_TEMP/publish-adfree"
+          dmg_stage="$RUNNER_TEMP/dmg-stage-adfree"
+
+          app_path=$(find "$macos_dir" -maxdepth 1 -name '*.app' -type d | head -n 1)
+          if [ -z "$app_path" ]; then
+            echo "macOS .app bundle not found" >&2
+            exit 1
+          fi
+          app_name=$(basename "$app_path")
+
+          # Ad-hoc codesign so Apple Silicon & Intel Macs launch cleanly after DMG install or in-app update
+          codesign --force --deep --sign - "$app_path"
+          codesign --verify --deep --strict "$app_path"
+
+          rm -rf "$pub_dir" "$dmg_stage"
+          mkdir -p "$pub_dir" "$dmg_stage"
+
+          tar_name="community-macos-universal.app.tar.gz"
+          dmg_name="community-macos-universal.dmg"
+
+          COPYFILE_DISABLE=1 tar -czf "$pub_dir/$tar_name" -C "$macos_dir" "$app_name"
+
+          cp -R "$app_path" "$dmg_stage/$app_name"
+          ln -s /Applications "$dmg_stage/Applications"
+          touch "$dmg_stage/.metadata_never_index"
+
+          stage_mb=$(du -sm "$dmg_stage" | awk '{print $1}')
+          size_mb=$((stage_mb * 2 + 128))
+          ok=0
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create -volname "叠号" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$pub_dir/$dmg_name"; then
+              ok=1
+              break
+            fi
+            echo "hdiutil create failed on attempt $attempt, retrying..." >&2
+            sleep 5
+          done
+          rm -rf "$dmg_stage"
+          if [ "$ok" -ne 1 ]; then
+            echo "Failed to create macOS DMG after 5 attempts" >&2
+            exit 1
+          fi
+
+          tar_sha=$(shasum -a 256 "$pub_dir/$tar_name" | awk '{print $1}')
+          tar_size=$(stat -f%z "$pub_dir/$tar_name")
+          pub_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          tar_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${tar_name}"
+          rel_page_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+
+          upstream_notes=$(gh api "repos/${UPSTREAM_REPO}/releases/tags/${UPSTREAM_TAG}" --jq '.body // ""' 2>/dev/null || true)
+          upstream_sha=$(git -C upstream-src rev-parse HEAD)
+
+          jq -n \
+            --arg version "$APP_VERSION" \
+            --arg notes "$upstream_notes" \
+            --arg pub_date "$pub_date" \
+            --arg release_page_url "$rel_page_url" \
+            --arg mac_url "$tar_url" \
+            --arg mac_sha "$tar_sha" \
+            --arg mac_file "$tar_name" \
+            --argjson mac_size "$tar_size" \
+            '{
+              version: $version,
+              edition: "community",
+              notes: $notes,
+              pub_date: $pub_date,
+              release_page_url: $release_page_url,
+              platforms: {
+                macos: {
+                  url: $mac_url,
+                  sha256: $mac_sha,
+                  filename: $mac_file,
+                  size: $mac_size
+                }
+              }
+            }' > "$pub_dir/latest-community.json"
+
+          {
+            echo "# Upstream tag: ${UPSTREAM_TAG} (${upstream_sha})"
+            (cd "$pub_dir" && shasum -a 256 "$tar_name" "$dmg_name" latest-community.json)
+          } > "$pub_dir/SHA256SUMS-community.txt"
+
+          {
+            echo "## 叠号 无广告版 ${UPSTREAM_TAG} (macOS Universal)"
+            echo "- 基于上游 [${UPSTREAM_REPO}@${UPSTREAM_TAG}](https://github.com/${UPSTREAM_REPO}/releases/tag/${UPSTREAM_TAG})（\`${upstream_sha}\`）自动构建"
+            echo "- 已移除赞助商横幅、左侧赞助专区、福利抽奖、远程公告、广告埋点，并禁用远程前端热更新回灌"
+            echo "- 支持应用内一键自动更新（更新源：\`${GITHUB_REPOSITORY}\`）"
+            if [ -n "$upstream_notes" ]; then
+              echo ""
+              echo "### 上游更新日志"
+              printf '%s\n' "$upstream_notes"
+            fi
+          } > "$pub_dir/release-notes.txt"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pub_dir="$RUNNER_TEMP/publish-adfree"
+          files=(
+            "$pub_dir/community-macos-universal.dmg"
+            "$pub_dir/community-macos-universal.app.tar.gz"
+            "$pub_dir/latest-community.json"
+            "$pub_dir/SHA256SUMS-community.txt"
+          )
+          if gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "叠号 无广告版 ${UPSTREAM_TAG}" \
+              --notes-file "$pub_dir/release-notes.txt" \
+              --latest
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "$GITHUB_SHA" \
+              --title "叠号 无广告版 ${UPSTREAM_TAG}" \
+              --notes-file "$pub_dir/release-notes.txt" \
+              --latest
+          fi

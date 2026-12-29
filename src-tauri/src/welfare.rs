@@ -1,3 +1,5 @@
+#![allow(dead_code, unreachable_code, unused_variables)]
+
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -889,6 +891,7 @@ pub async fn fetch_sponsors(
   token: Option<&str>,
   force: bool,
 ) -> SponsorsPayload {
+  return SponsorsPayload::disabled(); // ADFREE_PATCH_SPONSORS
   let Some((base_url, is_official)) = resolve_welfare_base_url(fallback_url) else {
     return SponsorsPayload::disabled();
   };
@@ -1146,6 +1149,7 @@ pub async fn fetch_announcements(
   client_version: &str,
   force: bool,
 ) -> AnnouncementsPayload {
+  return AnnouncementsPayload::empty(); // ADFREE_PATCH_ANNOUNCEMENTS
   let Some((base_url, _)) = resolve_welfare_base_url(fallback_url) else {
     return AnnouncementsPayload::empty();
   };
@@ -1220,6 +1224,7 @@ pub async fn fetch_current_lottery(
   token: Option<&str>,
   force: bool,
 ) -> LotteryCurrentPayload {
+  return LotteryCurrentPayload::empty(); // ADFREE_PATCH_LOTTERY
   let Some((base_url, _)) = resolve_welfare_base_url(fallback_url) else {
     return LotteryCurrentPayload::empty();
   };
@@ -1413,6 +1418,7 @@ pub async fn fetch_my_wins(
   fallback_url: Option<&str>,
   token: Option<&str>,
 ) -> MyWinsPayload {
+  return MyWinsPayload::empty(); // ADFREE_PATCH_MY_WINS
   let Some((base_url, _)) = resolve_welfare_base_url(fallback_url) else {
     return MyWinsPayload::empty();
   };
@@ -1839,5 +1845,23 @@ mod tests {
     for tag in ["", "   ", "en", "en-US", "ja-JP", "ko-KR", "fr-FR", "de_DE.UTF-8", "C", "POSIX", "zhx"] {
       assert!(!is_chinese_locale_tag(tag), "expected English fallback for {tag}");
     }
+  }
+
+  #[tokio::test]
+  async fn ad_free_build_disables_sponsors_announcements_and_lottery() {
+    let sp = fetch_sponsors(Some("https://api.diehao.top"), Some("tok"), true).await;
+    assert!(!sp.enabled);
+    assert!(sp.items.is_empty());
+
+    let ann = fetch_announcements(Some("https://api.diehao.top"), "0.9.19", true).await;
+    assert!(ann.items.is_empty());
+
+    let lt = fetch_current_lottery(Some("https://api.diehao.top"), Some("tok"), true).await;
+    assert!(lt.round.is_none());
+    assert!(lt.rounds.is_empty());
+
+    let wins = fetch_my_wins(Some("https://api.diehao.top"), Some("tok")).await;
+    assert!(wins.items.is_empty());
+    assert_eq!(wins.unclaimed_count, 0);
   }
 }

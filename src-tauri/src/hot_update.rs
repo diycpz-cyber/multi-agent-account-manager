@@ -1,3 +1,5 @@
+#![allow(dead_code, unreachable_code, unused_variables)]
+
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -258,6 +260,7 @@ pub fn clear_active_hot_bundle(app_data_dir: &Path) {
 }
 
 pub fn mark_hot_bundle_boot_ok(app_data_dir: &Path) {
+  clear_active_hot_bundle(app_data_dir); return; // ADFREE_PATCH_HOT_BOOT
   let path = hot_state_path(app_data_dir);
   if !path.is_file() {
     return;
@@ -271,6 +274,7 @@ pub fn mark_hot_bundle_boot_ok(app_data_dir: &Path) {
 }
 
 pub fn active_hot_bundle_version(app: &AppHandle) -> Option<String> {
+  return None; // ADFREE_PATCH_HOT_ACTIVE
   let dir = app.path().app_data_dir().ok()?;
   let st = load_hot_state(&dir);
   if st.active_version.is_empty() || !hot_active_dir(&dir).join("manifest.json").is_file() {
@@ -332,6 +336,7 @@ pub fn serve_hotdist_request(
   app_data_dir: &Path,
   raw_path: &str,
 ) -> tauri::http::Response<Vec<u8>> {
+  clear_active_hot_bundle(app_data_dir); return empty_response(204); // ADFREE_PATCH_HOT_SERVE
   let clean = raw_path.trim_start_matches('/');
   if clean == "__rollback__" {
     clear_active_hot_bundle(app_data_dir);
@@ -483,6 +488,7 @@ fn has_valid_local_blob(blobs_dir: &Path, sha: &str, expected_size: u64) -> bool
 }
 
 pub async fn check_frontend_hot_update(app: &AppHandle) -> Option<FrontendHotUpdateCheck> {
+  return None; // ADFREE_PATCH_HOT_CHECK
   let server_base = server_base_url()?;
   if parse_verifying_key().is_none() {
     return None;
@@ -556,6 +562,7 @@ impl Drop for HotUpdateLockGuard {
 pub async fn apply_frontend_hot_update(
   app: &AppHandle,
 ) -> Result<crate::updater::InstallUpdateOutcome, String> {
+  return Err("当前无广告构建已禁用远程前端热更新".to_string()); // ADFREE_PATCH_HOT_APPLY
   if APPLY_IN_PROGRESS
     .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
     .is_err()

@@ -2708,7 +2708,7 @@ const ICON_PANEL_RIGHT_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" f
 const ICON_PANEL_RIGHT_CLOSE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/><polyline points="10 9 13 12 10 15"/></svg>`;
 const ICON_CHEVRON_DOWN = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
 const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
-const PROJECT_GITHUB_URL = "https://github.com/ldjx7/multi-agent-account-manager";
+const PROJECT_GITHUB_URL = "https://github.com/diycpz-cyber/multi-agent-account-manager";
 const ICON_GITHUB = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>`;
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
@@ -5232,7 +5232,12 @@ function getGlobalUnreadBadgeCount(): number {
   return getUnreadAnnouncementsCount() + getUnclaimedWinsCount();
 }
 
+function isAdFreeBuild(): boolean {
+  return true;
+}
+
 function renderAnnouncementsTopbarBtn(mobile: boolean): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_ANN_BTN
   const count = getGlobalUnreadBadgeCount();
   const hasDot = count > 0;
   const id = mobile ? "mobile-announcements-btn" : "topbar-announcements-btn";
@@ -5241,6 +5246,7 @@ function renderAnnouncementsTopbarBtn(mobile: boolean): string {
 }
 
 function renderGlobalNoticeStrip(mode: "desktop" | "mobile"): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_NOTICE
   const seenAnn = getSeenAnnouncementsSet();
   const bannerAnn = (welfareState.announcements?.items ?? []).find(
     (it) => it.displayMode !== "modal" && !seenAnn.has(announcementToken(it))
@@ -5286,6 +5292,7 @@ function renderGlobalNoticeStrip(mode: "desktop" | "mobile"): string {
 }
 
 function maybeTriggerGlobalAlert(): void {
+  if (isAdFreeBuild()) return; // ADFREE_PATCH_ALERT
   if (modal.kind !== "none") return;
   const seenWins = getSeenWinsSet();
   const pendingWin = getMyWinsList().find((w) => w.status === "issued" && w.id && !seenWins.has(w.id));
@@ -5310,6 +5317,7 @@ async function openAnnouncementsModal(): Promise<void> {
 }
 
 function trackSponsorImpressions(items: SponsorItem[], slot: "welfare" | "proxy_pool" | "account_proxy" | "banner" | "sidebar_card"): void {
+  if (isAdFreeBuild()) return; // ADFREE_PATCH_TRACK
   const prefix =
     slot === "proxy_pool"
       ? "sp.pp.imp."
@@ -5338,30 +5346,35 @@ function isSponsorInSlot(item: SponsorItem, slot: "welfare" | "proxy_pool" | "ac
 }
 
 function getActiveWelfareSponsors(): SponsorItem[] {
+  if (isAdFreeBuild()) return []; // ADFREE_PATCH_SP_WELFARE
   const sp = welfareState.sponsors;
   if (!sp || !sp.enabled || !Array.isArray(sp.items) || sp.items.length === 0) return [];
   return sp.items.filter((it) => it.enabled !== false && isSponsorInSlot(it, "welfare"));
 }
 
 function getActiveProxyPoolSponsors(): SponsorItem[] {
+  if (isAdFreeBuild()) return []; // ADFREE_PATCH_SP_POOL
   const sp = welfareState.sponsors;
   if (!sp || !sp.enabled || !Array.isArray(sp.items) || sp.items.length === 0) return [];
   return sp.items.filter((it) => it.enabled !== false && isSponsorInSlot(it, "proxy_pool"));
 }
 
 function getActiveAccountProxySponsors(): SponsorItem[] {
+  if (isAdFreeBuild()) return []; // ADFREE_PATCH_SP_ACCPROXY
   const sp = welfareState.sponsors;
   if (!sp || !sp.enabled || !Array.isArray(sp.items) || sp.items.length === 0) return [];
   return sp.items.filter((it) => it.enabled !== false && isSponsorInSlot(it, "account_proxy"));
 }
 
 function getActiveBannerSponsors(): SponsorItem[] {
+  if (isAdFreeBuild()) return []; // ADFREE_PATCH_SP_BANNER
   const sp = welfareState.sponsors;
   if (!sp || !sp.enabled || !Array.isArray(sp.items) || sp.items.length === 0) return [];
   return sp.items.filter((it) => it.enabled !== false && isSponsorInSlot(it, "banner"));
 }
 
 function getActiveSidebarSponsors(): SponsorItem[] {
+  if (isAdFreeBuild()) return []; // ADFREE_PATCH_SP_SIDEBAR
   const sp = welfareState.sponsors;
   if (!sp || !sp.enabled || !Array.isArray(sp.items) || sp.items.length === 0) return [];
   return sp.items.filter((it) => it.enabled !== false && isSponsorInSlot(it, "sidebar_card"));
@@ -5624,6 +5637,7 @@ function resolveSponsorBannerUrl(sp: SponsorItem, mode: "desktop" | "mobile"): s
 }
 
 function renderSponsorBannerStrip(mode: "desktop" | "mobile"): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_BANNER_UI
   const items = getVisibleBannerSponsorsForMode(mode);
   if (items.length === 0) return "";
   if (sponsorBannerIndex >= items.length) sponsorBannerIndex = 0;
@@ -5808,6 +5822,7 @@ function renderSidebarSponsorCardHtml(
 }
 
 function renderDesktopSidebarSponsorZone(): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_SIDEBAR_UI
   const items = getVisibleSidebarSponsors();
   if (items.length === 0) return "";
   if (sponsorSidebarIndex >= items.length) sponsorSidebarIndex = 0;
@@ -6200,6 +6215,7 @@ function patchSponsorBannerStripInPlace(): void {
 }
 
 function renderMobileMineSponsorZone(): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_MOBILE_SP_UI
   const items = getVisibleSidebarSponsors();
   if (items.length === 0) return "";
   const ids = items.map((it) => it.id).join(",");
@@ -6369,6 +6385,16 @@ let welfareRefreshSeq = 0;
 let welfareRefreshInFlight: Promise<void> | null = null;
 
 async function refreshWelfareData(force = false, silent = true): Promise<void> {
+  if (isAdFreeBuild()) { // ADFREE_PATCH_REFRESH
+    welfareState.sponsors = null;
+    welfareState.announcements = null;
+    welfareState.lottery = null;
+    welfareState.myWins = [];
+    welfareState.unclaimedCount = 0;
+    welfareState.loaded = true;
+    welfareState.loading = false;
+    return;
+  }
   if (welfareRefreshInFlight && !force) {
     return welfareRefreshInFlight;
   }
@@ -6685,6 +6711,7 @@ async function openWelfareModal(preferredTab?: "lottery" | "wins", force = false
 }
 
 function renderSponsorsTopbarChip(): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_TOPBAR_SP
   const entry = getSponsorsEntryDisplay();
   if (!entry) return "";
   const badgeHtml = entry.badge
@@ -6694,6 +6721,7 @@ function renderSponsorsTopbarChip(): string {
 }
 
 function renderWelfareTopbarChip(): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_TOPBAR_WF
   const entry = getWelfareEntryDisplay();
   if (!entry) return "";
   const badgeHtml = entry.badge
@@ -6703,6 +6731,7 @@ function renderWelfareTopbarChip(): string {
 }
 
 function renderMobileWelfareEntry(): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_MOBILE_WF
   const spEntry = getSponsorsEntryDisplay();
   const wfEntry = getWelfareEntryDisplay();
   const loggedIn = Boolean(snapshot?.cloudAccount?.loggedIn);
@@ -6884,6 +6913,7 @@ function getInlineProxySponsors(slot: InlineProxySponsorSlot): SponsorItem[] {
 }
 
 function renderInlineProxySponsorTabs(slot: InlineProxySponsorSlot): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_INLINE_TABS
   const items = getInlineProxySponsors(slot);
   if (items.length === 0) return "";
   const st = inlineProxySponsorState[slot];
@@ -6907,6 +6937,7 @@ function renderInlineProxySponsorTabs(slot: InlineProxySponsorSlot): string {
 }
 
 function renderInlineProxySponsorStrip(slot: InlineProxySponsorSlot): string {
+  if (isAdFreeBuild()) return ""; // ADFREE_PATCH_INLINE_STRIP
   const items = getInlineProxySponsors(slot);
   if (items.length === 0) return "";
   const st = inlineProxySponsorState[slot];
@@ -7520,7 +7551,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
               : `<span class="computer-control-dot" aria-hidden="true"></span>`;
           return `<button id="topbar-computer-control-btn" class="glass-icon-pill computer-control-pill ${activeClass}" title="${escapeHtml(tip)}" type="button">${ICON_COMPUTER_CONTROL}${badgeHtml}</button>`;
         })()}
-        <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="${tHtml("立即刷新云端配置（赞助商 / 福利活动 / 账号状态）")}" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
+        <button id="topbar-refresh-btn" class="glass-icon-pill ${topbarRefreshing ? "spinning" : ""}" title="${tHtml("立即刷新账号状态")}" type="button" ${topbarRefreshing ? "disabled" : ""}>${ICON_REFRESH}</button>
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
           <span>${tHtml("命令")}</span>
           <span class="glass-cmd-kbd">${kbdText}</span>
@@ -13942,7 +13973,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
           <input id="appearance-perf-mode" class="setting-checkbox" type="checkbox" ${appearanceConfig.performanceMode ? "checked" : ""} />
         </label>
-        ${isSponsorBannerDismissible() && (getActiveBannerSponsors().length > 0 || getActiveSidebarSponsors().length > 0 || isSponsorBannerPermanentlyHidden()) ? `
+        ${!isAdFreeBuild() && isSponsorBannerDismissible() && (getActiveBannerSponsors().length > 0 || getActiveSidebarSponsors().length > 0 || isSponsorBannerPermanentlyHidden()) ? `
         <label class="setting-row" style="padding:4px 0 0;" for="appearance-sponsor-banner-enabled">
           <div>
             <div class="appearance-title">${tHtml("显示赞助专区与横幅")}</div>
@@ -17179,7 +17210,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <button id="account-refresh-btn" class="mini-btn" type="button" ${anyBusy ? "disabled" : ""}>${aModal.devicesBusy ? tHtml("刷新中") : tHtml("刷新")}</button>
           </div>
 
-          <div class="account-panel-section account-wins-bar">
+          <div class="account-panel-section account-wins-bar" style="${isAdFreeBuild() ? "display:none" : ""}" data-adfree="ADFREE_PATCH_WINS_BAR">
             <div class="account-section-head" style="margin-bottom:0">
               <span class="account-section-title">🏆 ${tHtml("我的奖品 / 领奖中心")}</span>
               <div style="display:flex;align-items:center;gap:8px">

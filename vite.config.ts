@@ -83,7 +83,7 @@ function hotDistLoaderPlugin(): Plugin {
 export default defineConfig({
   base: "./",
   clearScreen: false,
-  plugins: [hotDistLoaderPlugin()],
+  plugins: [] /* ADFREE_PATCH */,
   server: {
     port: 1420,
     strictPort: true,

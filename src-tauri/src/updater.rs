@@ -7,15 +7,15 @@ use tauri::Emitter;
 use url::Url;
 
 const LATEST_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest.json";
+  "https://github.com/diycpz-cyber/multi-agent-account-manager/releases/latest/download/latest.json";
 const LATEST_COMMUNITY_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest-community.json";
+  "https://github.com/diycpz-cyber/multi-agent-account-manager/releases/latest/download/latest-community.json";
 const GITHUB_LATEST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases/latest";
+  "https://api.github.com/repos/diycpz-cyber/multi-agent-account-manager/releases/latest";
 const GITHUB_RELEASES_LIST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases?per_page=20";
+  "https://api.github.com/repos/diycpz-cyber/multi-agent-account-manager/releases?per_page=20";
 const RELEASES_PAGE_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases";
+  "https://github.com/diycpz-cyber/multi-agent-account-manager/releases";
 const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
   Some(v) => v,
   None => "",
@@ -2237,5 +2237,12 @@ mod tests {
     assert_eq!(clean_version("V0.9.16-COMMUNITY"), "0.9.16");
     assert!(is_newer_version("0.9.15", "v0.9.16-community"));
     assert!(!is_newer_version("0.9.16", "v0.9.16-community"));
+  }
+
+  #[test]
+  fn ad_free_updater_points_to_fork_repo() {
+    assert!(LATEST_COMMUNITY_MANIFEST_URL.contains("diycpz-cyber/multi-agent-account-manager"));
+    assert!(GITHUB_RELEASES_LIST_API_URL.contains("diycpz-cyber/multi-agent-account-manager"));
+    assert!(RELEASES_PAGE_URL.contains("diycpz-cyber/multi-agent-account-manager"));
   }
 }
