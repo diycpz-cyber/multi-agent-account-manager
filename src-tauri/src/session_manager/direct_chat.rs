@@ -857,7 +857,7 @@ impl SessionManager {
         .iter()
         .filter(|a| {
           a.auth_state == AuthState::Authenticated
-            && !a.lightweight_chat
+            && (!a.lightweight_chat || a.provider_id.is_muse()) // ADFREE_PATCH_MUSE_REFRESH_FILTER
             && (a.provider_id.is_muse()
               || a.provider_id.is_hark()
               || a.provider_id.is_xiaodou()

@@ -6038,7 +6038,24 @@ impl SessionManager {
       }
     }
 
-    if let Some(detail) = quota_detail_opt {
+    if let Some(mut detail) = quota_detail_opt { // ADFREE_PATCH_MERGE_INVITE
+      if let Some(prev) = target.quota_detail.as_ref() {
+        if detail.invite_remaining.is_none() && detail.invite_state.is_none() {
+          detail.invite_remaining = prev.invite_remaining;
+          detail.invite_max = prev.invite_max;
+          detail.invite_state = prev.invite_state.clone();
+        }
+        if detail.plan_label.trim().is_empty() && !prev.plan_label.trim().is_empty() {
+          detail.plan_label = prev.plan_label.clone();
+          detail.plan_value = prev.plan_value.clone();
+          detail.plan_subtext = prev.plan_subtext.clone();
+          detail.plan_used_percent = prev.plan_used_percent;
+          detail.extra_label = prev.extra_label.clone();
+          detail.extra_value = prev.extra_value.clone();
+          detail.extra_subtext = prev.extra_subtext.clone();
+          detail.extra_used_percent = prev.extra_used_percent;
+        }
+      }
       if target.quota_detail.as_ref() != Some(&detail) {
         target.quota_detail = Some(detail);
         changed = true;

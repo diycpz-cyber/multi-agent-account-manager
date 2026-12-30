@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 const MUSE_ORIGIN: &str = "https://muse.ai";
 const DEFAULT_MUSE_NOISE_WS: &str = "wss://hatch.metaaivm.com/v1/noise";
-const DEFAULT_MUSE_SUB_ACTION_ID: &str = "40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63";
+const DEFAULT_MUSE_SUB_ACTION_ID: &str = "40c985ea28ddf1a46e03882544f090568fddef8571";
 const NOISE_PATTERN: &str = "Noise_XX_25519_AESGCM_SHA256";
 const MAX_NOISE_CHUNK: usize = 60_000;
 const MUSE_FS_CHUNK_BYTES: usize = 262_144;
@@ -751,7 +751,7 @@ pub async fn fetch_account_status(
 
   let (mut parsed, invite_info) = tokio::join!(post_muse_sub_action(&client, cookie_header, &action_id), fetch_muse_invite_info(&client, cookie_header)); // ADFREE_PATCH_MUSE_INVITE_JOIN
   if parsed.is_none() {
-    if let Some(fresh_id) = discover_muse_sub_action_id(&client, cookie_header).await {
+    if let Ok(Some(fresh_id)) = tokio::time::timeout(Duration::from_secs(5), discover_muse_sub_action_id(&client, cookie_header)).await { // ADFREE_PATCH_DISCOVER_TIMEOUT
       if fresh_id != action_id {
         if let Ok(mut g) = MUSE_SUB_ACTION_ID.get_or_init(|| Mutex::new(None)).lock() {
           *g = Some(fresh_id.clone());

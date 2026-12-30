@@ -317,17 +317,7 @@ function patchQuotaDetailAndLiterals(rootDir) {
 function patchDirectChatRs(rootDir) {
   const filePath = join(rootDir, "src-tauri", "src", "session_manager", "direct_chat.rs");
   let src = readText(filePath);
-  if (src.includes("ADFREE_PATCH_MERGE_INVITE")) {
-    return;
-  }
-  const targetRe =
-    /if let Some\(detail\) = quota_detail_opt \{\s*if target\.quota_detail\.as_ref\(\) != Some\(&detail\) \{\s*target\.quota_detail = Some\(detail\);\s*changed = true;\s*\}\s*\}/;
-  if (!targetRe.test(src)) {
-    throw new Error("Failed to locate quota_detail update block in direct_chat.rs");
-  }
-  src = src.replace(
-    targetRe,
-    `if let Some(mut detail) = quota_detail_opt { // ADFREE_PATCH_MERGE_INVITE
+  const mergeBlock = `if let Some(mut detail) = quota_detail_opt { // ADFREE_PATCH_MERGE_INVITE
       if let Some(prev) = target.quota_detail.as_ref() {
         if detail.invite_remaining.is_none() && detail.invite_state.is_none() {
           detail.invite_remaining = prev.invite_remaining;
@@ -349,15 +339,59 @@ function patchDirectChatRs(rootDir) {
         target.quota_detail = Some(detail);
         changed = true;
       }
-    }`
-  );
+    }`;
+  if (!src.includes("ADFREE_PATCH_MERGE_INVITE")) {
+    const targetRe =
+      /if let Some\(detail\) = quota_detail_opt \{\s*if target\.quota_detail\.as_ref\(\) != Some\(&detail\) \{\s*target\.quota_detail = Some\(detail\);\s*changed = true;\s*\}\s*\}/;
+    if (!targetRe.test(src)) {
+      throw new Error("Failed to locate quota_detail update block in direct_chat.rs");
+    }
+    src = src.replace(targetRe, mergeBlock);
+  }
+  // Ensure Muse accounts refresh quota + invite count via API regardless of lightweight_chat mode
+  const filterAnchor = "&& !a.lightweight_chat\n            && (a.provider_id.is_muse()";
+  if (src.includes(filterAnchor) && !src.includes("ADFREE_PATCH_MUSE_REFRESH_FILTER")) {
+    src = src.replace(
+      filterAnchor,
+      "&& (!a.lightweight_chat || a.provider_id.is_muse()) // ADFREE_PATCH_MUSE_REFRESH_FILTER\n            && (a.provider_id.is_muse()"
+    );
+  }
   writeFileSync(filePath, src, "utf8");
   console.log(`[adfree] patched ${filePath}`);
+
+  // Also preserve invite fields in webview_lifecycle.rs when WebView scrapes quota_detail
+  const wvPath = join(rootDir, "src-tauri", "src", "session_manager", "webview_lifecycle.rs");
+  let wvSrc = readText(wvPath);
+  if (!wvSrc.includes("ADFREE_PATCH_MERGE_INVITE")) {
+    const wvTargetRe =
+      /if let Some\(detail\) = quota_detail_opt \{\s*if target\.quota_detail\.as_ref\(\) != Some\(&detail\) \{\s*target\.quota_detail = Some\(detail\);\s*changed = true;\s*\}\s*\}/;
+    if (!wvTargetRe.test(wvSrc)) {
+      throw new Error("Failed to locate quota_detail update block in webview_lifecycle.rs");
+    }
+    wvSrc = wvSrc.replace(wvTargetRe, mergeBlock);
+    writeFileSync(wvPath, wvSrc, "utf8");
+    console.log(`[adfree] patched ${wvPath}`);
+  }
 }
 
 function patchProtocolMuseRs(rootDir) {
   const filePath = join(rootDir, "src-tauri", "src", "protocol_muse.rs");
   let src = readText(filePath);
+
+  // Refresh stale DEFAULT_MUSE_SUB_ACTION_ID so subscription check succeeds on first try without slow chunk scan
+  src = src.replace(
+    'const DEFAULT_MUSE_SUB_ACTION_ID: &str = "40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63";',
+    'const DEFAULT_MUSE_SUB_ACTION_ID: &str = "40c985ea28ddf1a46e03882544f090568fddef8571";'
+  );
+
+  // Cap discover_muse_sub_action_id so future action-id rotation never times out returning invite_info
+  const discoverCall = "if let Some(fresh_id) = discover_muse_sub_action_id(&client, cookie_header).await {";
+  if (src.includes(discoverCall) && !src.includes("ADFREE_PATCH_DISCOVER_TIMEOUT")) {
+    src = src.replace(
+      discoverCall,
+      "if let Ok(Some(fresh_id)) = tokio::time::timeout(Duration::from_secs(5), discover_muse_sub_action_id(&client, cookie_header)).await { // ADFREE_PATCH_DISCOVER_TIMEOUT"
+    );
+  }
 
   if (!src.includes("fn parse_muse_invite_response(")) {
     const fnAnchor = "pub async fn fetch_account_status(";
@@ -677,10 +711,19 @@ function patchMainTs(rootDir, updateRepo) {
     src = src.replace(ghUrlRe, `const PROJECT_GITHUB_URL = "https://github.com/${updateRepo}";`);
   }
 
+  // Wire top-right refresh button to also trigger quota & Muse invite sync
+  const topbarRefreshAnchor = "        refreshWelfareData(true, false),";
+  if (src.includes(topbarRefreshAnchor) && !src.includes("trigger_quota_sync")) {
+    src = src.replace(
+      topbarRefreshAnchor,
+      `        refreshWelfareData(true, false),\n        invoke("trigger_quota_sync").catch(() => {}),`
+    );
+  }
+
   // Optional cosmetic cleanups
   src = src.replace(
     'title="${tHtml("立即刷新云端配置（赞助商 / 福利活动 / 账号状态）")}"',
-    'title="${tHtml("立即刷新账号状态")}"'
+    'title="${tHtml("立即刷新账号额度与邀请次数")}"'
   );
   src = src.replace(
     "${isSponsorBannerDismissible() && (getActiveBannerSponsors().length > 0 || getActiveSidebarSponsors().length > 0 || isSponsorBannerPermanentlyHidden()) ?",
